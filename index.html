@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GO売上（完全自動）</title>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js"></script>
+
+<style>
+body { font-family: sans-serif; text-align: center; padding: 10px; }
+video { width: 100%; border-radius: 10px; }
+button { font-size: 16px; margin: 5px; }
+img { width: 70px; margin: 3px; }
+#images { display: flex; flex-wrap: wrap; }
+input { width: 80px; }
+</style>
+</head>
+
+<body>
+
+<h2>GO売上（完全自動）</h2>
+
+<video id="video" autoplay playsinline></video><br>
+
+<button onclick="capture()">📸 撮影</button>
+
+<h3 id="status">待機中</h3>
+
+<div id="images"></div>
+
+<h3>修正</h3>
+<div id="list"></div>
+
+<h2 id="total">合計：0円</h2>
+
+<canvas id="canvas" style="display:none;"></canvas>
+
+<script>
+let images = [];
+let values = [];
+
+navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+.then(stream => {
+  document.getElementById("video").srcObject = stream;
+});
+
+async function capture() {
+  if (images.length >= 20) {
+    alert("20枚まで");
+    return;
+  }
+
+  document.getElementById("status").innerText = "撮影中...";
+
+  const video = document.getElementById("video");
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+
+  const w = video.videoWidth;
+  const h = video.videoHeight;
+
+  canvas.width = w * 0.4;
+  canvas.height = h;
+
+  ctx.filter = "contrast(1.6) brightness(1.2)";
+  ctx.drawImage(video, w * 0.6, 0, w * 0.4, h, 0, 0, w * 0.4, h);
+
+  const img = canvas.toDataURL();
+  images.push(img);
+
+  renderImages();
+
+  // 🔥 ここが完全自動
+  document.getElementById("status").innerText = "解析中...";
+
+  const result = await Tesseract.recognize(img, 'eng');
+  let text = result.data.text;
+
+  text = text.replace(/O/g, "0").replace(/,/g, "");
+
+  let sum = 0;
+
+  const lines = text.split("\n");
+
+  lines.forEach(line => {
+
+    if (line.includes("GO") || line.includes("Pay")) return;
+
+    if (line.includes("現金") || line.includes("その他") || line.includes("cash")) {
+      const match = line.match(/[0-9]{3,6}/);
+      if (match) {
+        sum += parseInt(match[0]);
+      }
+    }
+  });
+
+  values.push(sum);
+
+  renderList();
+  updateTotal();
+
+  document.getElementById("status").innerText = "完了（" + sum + "円追加）";
+}
+
+function renderImages() {
+  const div = document.getElementById("images");
+  div.innerHTML = "";
+
+  images.forEach((img, i) => {
+    div.innerHTML += `
+      <div>
+        <img src="${img}">
+        <br>
+        <button onclick="removeImage(${i})">削除</button>
+      </div>
+    `;
+  });
+}
+
+function removeImage(i) {
+  images.splice(i, 1);
+  values.splice(i, 1);
+  renderImages();
+  renderList();
+  updateTotal();
+}
+
+function renderList() {
+  const div = document.getElementById("list");
+  div.innerHTML = "";
+
+  values.forEach((v, i) => {
+    div.innerHTML += `
+      <div>
+        ${i+1}枚目：
+        <input type="number" value="${v}" onchange="edit(${i}, this.value)">
+      </div>
+    `;
+  });
+}
+
+function edit(i, val) {
+  values[i] = parseInt(val) || 0;
+  updateTotal();
+}
+
+function updateTotal() {
+  const total = values.reduce((a,b)=>a+b,0);
+  document.getElementById("total").innerText = "合計：" + total + "円";
+}
+</script>
+
+</body>
+</html>
